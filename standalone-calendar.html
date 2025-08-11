@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Embedded Calendar (Standalone)</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --card: #f7f7fb;
+    --text: #1f2937;
+    --muted: #6b7280;
+    --accent: #3b82f6;
+    --accent-2: #2563eb;
+    --border: #e5e7eb;
+    --chip: #eaf2ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial;
+    color: var(--text); background: var(--bg);
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 16px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; }
+  .section { padding: 16px; }
+  h1,h2,h3 { margin: 0 0 8px; }
+  /* Upcoming */
+  .upcoming { display: grid; gap: 12px; }
+  .event {
+    display: grid; grid-template-columns: 72px 1fr; gap: 12px; align-items: center;
+    background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px;
+  }
+  .datechip {
+    display: grid; place-items: center; border-radius: 12px; background: var(--chip); padding: 10px 8px;
+    border: 1px solid #dbe8ff;
+  }
+  .datechip .m { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .datechip .d { font-size: 22px; font-weight: 700; }
+  .event .title { font-weight: 600; margin-bottom: 4px; }
+  .event .meta { font-size: 13px; color: var(--muted); }
+  .event a { color: var(--accent-2); text-decoration: none; }
+  .event a:hover { text-decoration: underline; }
+
+  /* Calendar */
+  .cal { margin-top: 16px; }
+  .cal-header {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .cal-nav { display: flex; gap: 8px; }
+  .btn {
+    appearance: none; border: 1px solid var(--border); background: #fff; color: var(--text);
+    padding: 8px 10px; border-radius: 10px; cursor: pointer; font-weight: 600;
+  }
+  .btn:hover { border-color: #cbd5e1; }
+  .btn-accent { border-color: transparent; background: var(--accent); color: white; }
+  .btn-accent:hover { background: var(--accent-2); }
+
+  .cal-title { font-weight: 700; font-size: 18px; letter-spacing: .02em; }
+  .grid {
+    display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; padding: 12px; 
+  }
+  .dow { text-align: center; font-size: 12px; color: var(--muted); padding: 6px 0; text-transform: uppercase; letter-spacing: .06em; }
+  .cell {
+    background: #fff; border: 1px solid var(--border); border-radius: 12px; min-height: 90px; padding: 8px;
+    display: grid; grid-template-rows: auto 1fr; gap: 6px; position: relative; cursor: pointer;
+  }
+  .cell.muted { color: var(--muted); background: #fafafa; }
+  .cell:hover { border-color: #cbd5e1; }
+  .num { font-size: 14px; font-weight: 600; }
+  .dots { display: flex; gap: 4px; flex-wrap: wrap; align-content: start; }
+  .dot { width: 7px; height: 7px; border-radius: 999px; background: var(--accent); }
+  .today { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .selected { border-color: var(--accent); }
+
+  .day-events { border-top: 1px solid var(--border); padding: 12px 16px 16px; }
+  .empty { color: var(--muted); font-size: 14px; }
+
+  @media (max-width: 720px) {
+    .grid { gap: 4px; }
+    .cell { min-height: 72px; padding: 6px; }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- UPCOMING -->
+    <div class="card section">
+      <h2>Upcoming Events</h2>
+      <div id="upcoming" class="upcoming"></div>
+    </div>
+
+    <!-- CALENDAR -->
+    <div class="card cal" id="calendar">
+      <div class="cal-header">
+        <div class="cal-nav">
+          <button class="btn" id="prevBtn" aria-label="Previous Month">◀</button>
+          <button class="btn" id="todayBtn">Today</button>
+          <button class="btn" id="nextBtn" aria-label="Next Month">▶</button>
+        </div>
+        <div class="cal-title" id="calTitle">Month YYYY</div>
+        <button class="btn btn-accent" id="addDummy" title="Demo: add sample event today">+ Add Sample</button>
+      </div>
+      <div class="grid" id="dowRow"></div>
+      <div class="grid" id="cells"></div>
+      <div class="day-events" id="dayEvents"></div>
+    </div>
+  </div>
+
+<script>
+/*** ======== CONFIGURE YOUR EVENTS HERE ======== ***/
+// Format: { title, date: "YYYY-MM-DD", time?: "HH:MM", location?: "...", link?: "https://..." }
+let events = [
+  { title: "Club Meeting", date: "2025-08-15", time: "18:00", location: "Room 201" },
+  { title: "Charity Drive", date: "2025-08-20", time: "12:00", location: "Main Hall", link: "#" },
+  { title: "Workshop: Design Basics", date: "2025-09-02", time: "17:30", location: "Lab A" },
+  { title: "Picnic", date: "2025-09-07", location: "City Park" }
+];
+
+/*** ======== Calendar Logic (no libraries) ======== ***/
+const $ = sel => document.querySelector(sel);
+const $$ = sel => Array.from(document.querySelectorAll(sel));
+
+const dowNames = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const dowRow = $("#dowRow");
+const cells = $("#cells");
+const calTitle = $("#calTitle");
+const dayEvents = $("#dayEvents");
+const upcomingEl = $("#upcoming");
+
+const today = new Date();
+let view = new Date(today.getFullYear(), today.getMonth(), 1);
+let selected = new Date(today);
+
+function pad(n){ return String(n).padStart(2,"0"); }
+function ymd(d){ return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); }
+function parseYMD(s){
+  const [y,m,d] = s.split("-").map(Number);
+  return new Date(y, m-1, d);
+}
+
+function monthName(m){ return new Date(2000, m, 1).toLocaleString(undefined, { month: "long" }); }
+
+function sameDay(a,b){
+  return a.getFullYear()===b.getFullYear() && a.getMonth()===b.getMonth() && a.getDate()===b.getDate();
+}
+
+function getMonthMatrix(year, month){
+  // Start on Sunday
+  const first = new Date(year, month, 1);
+  const start = new Date(first);
+  start.setDate(1 - first.getDay()); // back to Sunday of first week
+
+  const weeks = [];
+  let cur = new Date(start);
+  for(let i=0;i<42;i++){
+    weeks.push(new Date(cur));
+    cur.setDate(cur.getDate()+1);
+  }
+  return weeks; // 6 weeks * 7 days
+}
+
+function eventsOn(date){
+  const key = ymd(date);
+  return events
+    .filter(e => e.date === key)
+    .sort((a,b) => (a.time||"99:99").localeCompare(b.time||"99:99"));
+}
+
+function formatEventRow(e){
+  const d = e.time ? ` • ${e.time}` : "";
+  const loc = e.location ? ` • ${e.location}` : "";
+  const link = e.link ? ` — <a href="${e.link}" target="_blank" rel="noopener">Details</a>` : "";
+  return `<div class="event">
+    <div class="datechip">
+      <div class="m">${new Date(e.date).toLocaleString(undefined,{month:"short"})}</div>
+      <div class="d">${new Date(e.date).getDate()}</div>
+    </div>
+    <div>
+      <div class="title">${e.title}</div>
+      <div class="meta">${e.date}${d}${loc}${link}</div>
+    </div>
+  </div>`;
+}
+
+function renderUpcoming(limit=5){
+  const now = new Date();
+  const list = events
+    .map(e => ({...e, _d: parseYMD(e.date)}))
+    .filter(e => e._d >= new Date(now.getFullYear(), now.getMonth(), now.getDate()))
+    .sort((a,b)=> a._d - b._d || (a.time||"99:99").localeCompare(b.time||"99:99"))
+    .slice(0, limit);
+  upcomingEl.innerHTML = list.length ? list.map(formatEventRow).join("") :
+    `<div class="empty">No upcoming events.</div>`;
+}
+
+function renderDayEvents(date){
+  const list = eventsOn(date);
+  const nice = date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year:'numeric' });
+  if(!list.length){
+    dayEvents.innerHTML = `<div class="empty">No events on <strong>${nice}</strong>.</div>`;
+    return;
+  }
+  dayEvents.innerHTML = `<h3 style="margin-bottom:6px;">Events on ${nice}</h3>` + list.map(e => {
+    const t = e.time ? ` • ${e.time}` : "";
+    const loc = e.location ? ` • ${e.location}` : "";
+    const link = e.link ? ` — <a href="${e.link}" target="_blank" rel="noopener">Details</a>` : "";
+    return `<div>- <strong>${e.title}</strong>${t}${loc}${link}</div>`;
+  }).join("");
+}
+
+function renderCalendar(){
+  calTitle.textContent = `${monthName(view.getMonth())} ${view.getFullYear()}`;
+
+  // DOW header
+  dowRow.innerHTML = dowNames.map(n=>`<div class="dow">${n}</div>`).join("");
+
+  const days = getMonthMatrix(view.getFullYear(), view.getMonth());
+  const curMonth = view.getMonth();
+
+  cells.innerHTML = days.map(d => {
+    const inMonth = d.getMonth() === curMonth;
+    const hasEvents = eventsOn(d).length;
+    return `<div class="cell ${inMonth?'':'muted'} ${sameDay(d,today)?'today':''} ${sameDay(d,selected)?'selected':''}" data-date="${ymd(d)}">
+      <div class="num">${d.getDate()}</div>
+      <div class="dots">${hasEvents ? `<span class="dot"></span>`.repeat(Math.min(hasEvents,4)) : ""}</div>
+    </div>`;
+  }).join("");
+
+  // click handlers
+  $$("#cells .cell").forEach(el => {
+    el.addEventListener("click", () => {
+      selected = parseYMD(el.dataset.date);
+      renderCalendar();
+      renderDayEvents(selected);
+    });
+  });
+
+  // ensure selected flag re-applies
+  renderDayEvents(selected);
+}
+
+$("#prevBtn").addEventListener("click", () => {
+  view = new Date(view.getFullYear(), view.getMonth()-1, 1);
+  renderCalendar();
+});
+$("#nextBtn").addEventListener("click", () => {
+  view = new Date(view.getFullYear(), view.getMonth()+1, 1);
+  renderCalendar();
+});
+$("#todayBtn").addEventListener("click", () => {
+  view = new Date(today.getFullYear(), today.getMonth(), 1);
+  selected = new Date(today);
+  renderCalendar();
+});
+$("#addDummy").addEventListener("click", () => {
+  const k = ymd(new Date());
+  events.push({ title: "Sample Event", date: k, time: new Date().toTimeString().slice(0,5) });
+  renderUpcoming();
+  renderCalendar();
+});
+
+renderUpcoming();
+renderCalendar();
+</script>
+</body>
+</html>
